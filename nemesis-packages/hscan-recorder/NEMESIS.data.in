@@ -1,0 +1,27 @@
+[nemesis]
+version=1.1
+id=hscan.recorder
+name=hscan 기록기
+type=application,service
+package-version=@VERSION@
+short-desc="Records hscan readings to USB (read-only)"
+detailed-desc="Reads the car's values from the head unit's hscan service (getters only, never a write or a diagnostic request), records them while it runs and copies the files to a USB stick. The app shows the service, values, log and exports."
+os="YGPE.KOR.*,YGPEHEV.KOR.*"
+models="any"
+preinstall=scripts/pre.sh
+postinstall=scripts/post.sh
+preuninstall=scripts/preun.sh
+postuninstall=scripts/postun.sh
+
+[app.0]
+kind=apk
+path=app/HscanRecorder.apk
+package=kr.hscan.recorder
+component=kr.hscan.recorder/.MainActivity
+
+[service.0]
+name=rec
+kind=sh
+path=svc/rec.sh
+uid=root
+mode=restart

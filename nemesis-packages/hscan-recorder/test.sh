@@ -1,11 +1,13 @@
 #!/bin/sh
-# Off-car checks for what decides which hscan methods get called (SafeFilter) and what a
-# value may show (Values). Plain javac; no Android SDK or car needed.
+# Off-car checks: what decides which hscan methods get called (SafeFilter), what a value
+# may show (Values), the service's small rules (Proto: which mount is the USB stick, the
+# settings it takes), then the package's scripts against a fake head unit (scripts-test.sh).
+# Plain javac and sh; no Android SDK or car needed.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/src/kr/hscan/recorder" "$W/classes"
-cp "$HERE/app/java/kr/hscan/recorder/SafeFilter.java" "$HERE/app/java/kr/hscan/recorder/Values.java" "$W/src/kr/hscan/recorder/"
+cp "$HERE/app/java/kr/hscan/recorder/SafeFilter.java" "$HERE/app/java/kr/hscan/recorder/Values.java" "$HERE/app/java/kr/hscan/recorder/Proto.java" "$W/src/kr/hscan/recorder/"
 cat > "$W/src/kr/hscan/recorder/FilterTest.java" <<'EOF'
 package kr.hscan.recorder;
 
@@ -84,6 +86,26 @@ public class FilterTest {
         eq("csv", Values.csv("x\"y"), "\"x\"\"y\"");
         eq("csv", Values.csv("12"), "12");
 
+        // the USB stick: the raw mount first, never a read-only one or a system mount
+        String m = "/dev/block/vold/8:1 /mnt/media_rw/usb0 vfat rw,dirsync,nosuid 0 0\n"
+                 + "/dev/fuse /storage/usb0 fuse rw,nosuid,nodev 0 0\n"
+                 + "/dev/block/mmcblk0p9 /system ext4 ro,relatime 0 0\n";
+        eq("usb", Proto.pickUsb(m), "/mnt/media_rw/usb0");
+        eq("usb view only", Proto.pickUsb("/dev/fuse /storage/usb1 fuse rw,nosuid 0 0\n"), "/storage/usb1");
+        eq("usb read-only", Proto.pickUsb("/dev/block/vold/8:1 /mnt/media_rw/usb0 vfat ro,nosuid 0 0\n"), "");
+        eq("usb debugfs", Proto.pickUsb("none /sys/kernel/debug/usb debugfs rw 0 0\n"), "");
+        eq("no usb", Proto.pickUsb("rootfs / rootfs ro 0 0\n"), "");
+        eq("watched rpm", String.valueOf(Proto.watched("getEngineRpm")), "true");
+        eq("watched oil", String.valueOf(Proto.watched("getEngOilTemp")), "true");
+        eq("not watched", String.valueOf(Proto.watched("getAudioMode")), "false");
+        eq("setting", String.valueOf(Proto.validSetting("interval_ms", "1000")), "true");
+        eq("setting bad", String.valueOf(Proto.validSetting("interval_ms", "1")), "false");
+        eq("setting raw", String.valueOf(Proto.validSetting("raw", "1")), "true");
+        eq("setting unknown", String.valueOf(Proto.validSetting("rm", "1")), "false");
+        eq("kv", Proto.kv("a=1\nb=x=y\n").toString(), "{a=1, b=x=y}");
+        eq("field", Proto.field("a\tb\nc"), "a b c");
+        eq("size", Proto.size(1536), "1.5KB");
+
         if (fails > 0) { System.out.println(fails + " failed"); System.exit(1); }
         System.out.println("hscan-recorder filter: ok");
     }
@@ -91,3 +113,4 @@ public class FilterTest {
 EOF
 javac -encoding UTF-8 -nowarn -d "$W/classes" "$W"/src/kr/hscan/recorder/*.java
 java -cp "$W/classes" kr.hscan.recorder.FilterTest
+sh "$HERE/scripts-test.sh"

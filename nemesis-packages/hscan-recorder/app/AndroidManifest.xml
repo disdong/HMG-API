@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- @VERSION_CODE@ and @VERSION@ are filled by build.sh -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="kr.hscan.recorder"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    android:versionCode="@VERSION_CODE@"
+    android:versionName="@VERSION@">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
 
     <!-- this head unit's activity manager checks GET_TASKS even in Activity.finish() -->
     <uses-permission android:name="android.permission.GET_TASKS" />
 
+    <!-- The app is only the screen: the recording runs in the package's root service
+         (svc/rec.sh starts Daemon from this APK), which keeps running when the screen closes. -->
     <application android:label="@string/app_name" android:allowBackup="false"
         android:theme="@android:style/Theme.Holo.NoActionBar">
         <activity android:name=".MainActivity" android:label="@string/app_name"
@@ -18,12 +21,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".RecService" android:exported="false" />
-        <!-- car events: only a sender with DEVICE_POWER (HMG-API, as root) reaches it -->
-        <receiver android:name=".CarEvent" android:permission="android.permission.DEVICE_POWER">
-            <intent-filter>
-                <action android:name="hmgapi.intent.action.CAR_EVENT" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

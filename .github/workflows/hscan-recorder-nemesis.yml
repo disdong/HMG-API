@@ -1,0 +1,55 @@
+# Builds the hscan 기록기 NEMESIS package (nemesis-packages/hscan-recorder) and a USB stick
+# layout for it. Download the "hscan-recorder-nemesis-usb" artifact from the run's page,
+# unzip it, and copy what's inside to the root of a FAT32/exFAT stick.
+name: hscan-recorder-nemesis
+
+on:
+  push:
+    branches: [claude/peaceful-johnson-f24cb1]
+    paths:
+      - "nemesis-packages/hscan-recorder/**"
+      - ".github/workflows/hscan-recorder-nemesis.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq zip unzip mksh
+
+      - name: Off-car tests (filter, redaction, USB rule, package scripts)
+        run: |
+          sh nemesis-packages/hscan-recorder/test.sh
+          HSR_SH=mksh sh nemesis-packages/hscan-recorder/scripts-test.sh
+
+      - name: Scripts only use what the head unit has
+        run: tools/check-scripts.sh nemesis-packages/hscan-recorder/svc/rec.sh nemesis-packages/hscan-recorder/scripts/*.sh
+
+      - name: Build
+        run: |
+          sh nemesis-packages/hscan-recorder/build.sh out/hscan-recorder
+          ls -lR out/hscan-recorder
+          unzip -l out/hscan-recorder/usb/packages/hscan.recorder.zip
+          unzip -p out/hscan-recorder/usb/packages/hscan.recorder.zip NEMESIS.data
+          sha256sum out/hscan-recorder/usb/packages/hscan.recorder.zip >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hscan-recorder-nemesis-usb
+          path: out/hscan-recorder/usb
+          retention-days: 30
