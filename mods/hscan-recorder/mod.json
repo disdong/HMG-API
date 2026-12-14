@@ -1,0 +1,21 @@
+{
+  "id": "hscan-recorder",
+  "name": "hscan 기록기",
+  "version": "0.1.0",
+  "hmgapi": ">=1.0.0",
+  "authors": ["disdong"],
+  "license": "AGPL-3.0",
+  "description": "Lists what the head unit's own telematics CAN service (hscan) offers on this car and records its values to a USB stick, read-only: it calls only getters (get/is/has, no arguments or one unit byte), never set/request/reset, and skips anything personal (VIN, serials, phone, location). Optional raw copy of the hscan_mux stream. Made for the Korean K7 Premier (YGPE.KOR 260902); runs on other cars with a warning.",
+  "system": { "product": ["YGPE.KOR.", "YGPEHEV.KOR."] },
+  "apps": [
+    { "apk": "app/HscanRecorder.apk", "package": "kr.hscan.recorder" }
+  ],
+  "provides": {
+    "launcher": [{ "package": "kr.hscan.recorder", "class": ".MainActivity" }]
+  },
+  "services": [
+    { "name": "export", "script": "bin/export.sh", "user": "root", "start": "manual", "restart": false }
+  ],
+  "usb": ["HscanRecorder"],
+  "car_events": { "shutdown": {}, "parked": {} }
+}
