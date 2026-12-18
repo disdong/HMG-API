@@ -9,6 +9,8 @@
 
     <!-- this head unit's activity manager checks GET_TASKS even in Activity.finish() -->
     <uses-permission android:name="android.permission.GET_TASKS" />
+    <!-- only for the second way to the service, TCP on 127.0.0.1 (Android needs it for any TCP socket) -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- The app is only the screen: the recording runs in the package's root service
          (svc/rec.sh starts Daemon from this APK), which keeps running when the screen closes. -->

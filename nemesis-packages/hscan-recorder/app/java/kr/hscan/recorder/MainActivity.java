@@ -61,29 +61,73 @@ public class MainActivity extends Activity {
 
     // ---- talking to the service ----
 
+    /** which way reached the service last (the app tries it first next time), and why the last try failed */
+    static volatile boolean viaTcp;
+    static volatile String lastError = "";
+
+    /** one command to the service: the abstract socket, else TCP on 127.0.0.1 */
     static String ask(String cmd) throws IOException {
+        IOException first;
+        try {
+            String r = viaTcp ? askTcp(cmd) : askSocket(cmd);
+            lastError = "";
+            return r;
+        } catch (IOException e) {
+            first = e;
+        }
+        try {
+            String r = viaTcp ? askSocket(cmd) : askTcp(cmd);
+            viaTcp = !viaTcp;
+            lastError = "";
+            return r;
+        } catch (IOException e) {
+            String a = viaTcp ? "TCP" : "소켓", b = viaTcp ? "소켓" : "TCP";
+            lastError = a + ": " + why(first) + " / " + b + ": " + why(e);
+            throw e;
+        }
+    }
+
+    private static String why(IOException e) { return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
+
+    private static String askSocket(String cmd) throws IOException {
         LocalSocket s = new LocalSocket();
         try {
             s.connect(new LocalSocketAddress(Proto.SOCKET, LocalSocketAddress.Namespace.ABSTRACT));
             s.setSoTimeout(4000);
-            OutputStream o = s.getOutputStream();
-            o.write((cmd + "\n").getBytes("UTF-8"));
-            o.flush();
-            InputStream in = s.getInputStream();
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-            return b.toString("UTF-8");
+            return exchange(cmd, s.getInputStream(), s.getOutputStream());
         } finally {
             s.close();
         }
+    }
+
+    private static String askTcp(String cmd) throws IOException {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", Proto.TCP_PORT), 2000);
+            s.setSoTimeout(4000);
+            return exchange(cmd, s.getInputStream(), s.getOutputStream());
+        } finally {
+            s.close();
+        }
+    }
+
+    private static String exchange(String cmd, InputStream in, OutputStream o) throws IOException {
+        o.write((cmd + "\n").getBytes("UTF-8"));
+        o.flush();
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+        String r = b.toString("UTF-8");
+        if (r.isEmpty()) throw new IOException("빈 응답");
+        if (r.startsWith("err 연결 거절")) throw new IOException(r.substring(4).trim());
+        return r;
     }
 
     private void send(final String cmd) {
         net.execute(new Runnable() {
             public void run() {
                 String r;
-                try { r = ask(cmd); } catch (IOException e) { r = "err 기록 서비스에 연결할 수 없습니다"; }
+                try { r = ask(cmd); } catch (IOException e) { r = "err 기록 서비스에 연결할 수 없습니다 (" + lastError + ")"; }
                 final String msg = r.startsWith("ok ") ? r.substring(3) : r.startsWith("err ") ? "안 됨: " + r.substring(4) : r;
                 ui.post(new Runnable() { public void run() { Toast.makeText(MainActivity.this, msg.trim(), Toast.LENGTH_SHORT).show(); } });
                 refreshSoon();
@@ -132,7 +176,8 @@ public class MainActivity extends Activity {
             details.setText("기록 서비스에 연결할 수 없습니다.\n\n"
                 + "• 설치 직후나 부팅 직후라면 30초쯤 기다리세요.\n"
                 + "• NEMESIS Manager › 패키지 › hscan 기록기에서 서비스(rec)가 켜져 있는지 보세요.\n"
-                + "• 같은 곳의 로그(Logs)에 이유가 남습니다.");
+                + "• 같은 곳의 로그(Logs)에 이유가 남습니다.\n\n"
+                + "연결 오류: " + (lastError.isEmpty() ? "-" : lastError));
             setButtons(false);
             return;
         }
@@ -147,7 +192,7 @@ public class MainActivity extends Activity {
 
         StringBuilder d = new StringBuilder();
         line(d, "차량 빌드", g("product"));
-        line(d, "서비스 실행", Proto.duration(num("up_s")));
+        line(d, "서비스 실행", Proto.duration(num("up_s")) + (viaTcp ? " (TCP로 연결)" : ""));
         line(d, "hscan", hscan);
         if (recording) {
             line(d, "기록 파일", g("rec_file"));

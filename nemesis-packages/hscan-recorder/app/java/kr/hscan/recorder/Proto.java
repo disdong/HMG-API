@@ -21,6 +21,8 @@ final class Proto {
     static final String PACKAGE_ID = "hscan.recorder";
     static final String STATE = "/data/nemesis/state/" + PACKAGE_ID;
     static final String USB_DIR = "HscanRecorder";
+    /** the second way in, TCP on 127.0.0.1 only (when the abstract socket can't be reached) */
+    static final int TCP_PORT = 47811;
 
     static final long[] INTERVALS = { 500, 1000, 2000, 5000 };
 
@@ -60,6 +62,35 @@ final class Proto {
         String n = name.toLowerCase(Locale.ROOT);
         for (String w : WATCH) if (n.contains(w)) return true;
         return false;
+    }
+
+    /**
+     * Who is on the other end of a TCP connection to 127.0.0.1:server from client port
+     * `client`: the uid column of /proc/net/tcp (or tcp6, where IPv4 shows as
+     * ::ffff:127.0.0.1) for the client's side of it. -1 when not found.
+     */
+    static int tcpUid(String table, int client, int server) {
+        String cp = String.format(Locale.ROOT, ":%04X", client), sp = String.format(Locale.ROOT, ":%04X", server);
+        for (String l : table.split("\n")) {
+            String[] p = l.trim().split("\\s+");
+            if (p.length < 8 || !p[1].toUpperCase(Locale.ROOT).endsWith(cp) || !p[2].toUpperCase(Locale.ROOT).endsWith(sp)) continue;
+            String a = p[1].toUpperCase(Locale.ROOT), b = p[2].toUpperCase(Locale.ROOT);
+            if (!a.startsWith("0100007F:") && !a.contains("FFFF00000100007F:")) continue;
+            if (!b.startsWith("0100007F:") && !b.contains("FFFF00000100007F:")) continue;
+            try { return Integer.parseInt(p[7]); } catch (NumberFormatException e) { return -1; }
+        }
+        return -1;
+    }
+
+    /** a package's uid from /data/system/packages.list ("name uid debug datadir ..."), -1 when not there */
+    static int packageUid(String list, String pkg) {
+        for (String l : list.split("\n")) {
+            String[] p = l.trim().split(" ");
+            if (p.length >= 2 && p[0].equals(pkg)) {
+                try { return Integer.parseInt(p[1]); } catch (NumberFormatException e) { return -1; }
+            }
+        }
+        return -1;
     }
 
     static Map<String, String> kv(String text) {

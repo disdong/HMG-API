@@ -105,6 +105,19 @@ public class FilterTest {
         eq("kv", Proto.kv("a=1\nb=x=y\n").toString(), "{a=1, b=x=y}");
         eq("field", Proto.field("a\tb\nc"), "a b c");
         eq("size", Proto.size(1536), "1.5KB");
+        // TCP fallback: the caller's uid from /proc/net/tcp(6); the app's uid from packages.list
+        String tcp = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+                   + "   0: 0100007F:BAC3 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1001\n"
+                   + "   1: 0100007F:BAC3 0100007F:A1B2 01 00000000:00000000 00:00000000 00000000     0        0 1002\n"
+                   + "   2: 0100007F:A1B2 0100007F:BAC3 01 00000000:00000000 00:00000000 00000000 10057        0 1003\n";
+        eq("tcp uid", String.valueOf(Proto.tcpUid(tcp, 0xA1B2, 47811)), "10057");
+        eq("tcp uid unknown port", String.valueOf(Proto.tcpUid(tcp, 0xA1B3, 47811)), "-1");
+        String tcp6 = "   0: 0000000000000000FFFF00000100007F:A1B2 0000000000000000FFFF00000100007F:BAC3 01 00000000:00000000 00:00000000 00000000 10058 0 7\n";
+        eq("tcp6 uid", String.valueOf(Proto.tcpUid(tcp6, 0xA1B2, 47811)), "10058");
+        eq("tcp not loopback", String.valueOf(Proto.tcpUid("   0: 0A00000A:A1B2 0100007F:BAC3 01 0:0 0:0 0 10059 0 7\n", 0xA1B2, 47811)), "-1");
+        String pl = "com.android.foo 10011 0 /data/data/com.android.foo default 3003\nkr.hscan.recorder 10123 0 /data/data/kr.hscan.recorder default 3003\n";
+        eq("package uid", String.valueOf(Proto.packageUid(pl, "kr.hscan.recorder")), "10123");
+        eq("package uid missing", String.valueOf(Proto.packageUid(pl, "kr.other")), "-1");
 
         if (fails > 0) { System.out.println(fails + " failed"); System.exit(1); }
         System.out.println("hscan-recorder filter: ok");

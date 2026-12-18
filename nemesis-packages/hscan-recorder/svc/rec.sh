@@ -35,6 +35,17 @@ while :; do
     sleep 5
 done
 
+# At boot: also wait until Android says it finished booting, then 20 s more. Started
+# earlier than that (v0.2.0) the recorder ran but the app couldn't reach it, while the
+# same recorder started after the install could (K7, Korean 260902).
+n=0
+while [ "$(getprop sys.boot_completed)" != 1 ] && [ $n -lt 60 ]; do
+    [ $n = 0 ] && log "waiting for the end of boot"
+    n=$((n + 1))
+    sleep 5
+done
+if [ "$(uptime_s)" -lt 180 ]; then sleep 20; fi
+
 # the app: the recorder runs from its APK
 n=0
 while :; do

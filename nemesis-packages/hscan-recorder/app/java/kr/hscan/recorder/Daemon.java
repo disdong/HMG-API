@@ -153,6 +153,8 @@ public final class Daemon implements Recorder.Log {
 
     void run() throws Exception {
         log("서비스 시작 v" + Version.NAME + " (pid " + android.os.Process.myPid() + ", " + Hscan.prop("ro.build.product") + ")");
+        appUid = appUid();
+        log("앱 uid " + appUid + ", SELinux " + selinux() + ", 실행 환경 " + read("/proc/self/attr/current").trim());
         loadCfg();
         new Thread(new Runnable() { public void run() { housekeeping(); } }, "housekeeping").start();
         if (on("autostart")) {
@@ -178,52 +180,103 @@ public final class Daemon implements Recorder.Log {
     }
 
     private void serve() throws Exception {
+        new Thread(new Runnable() { public void run() { serveTcp(); } }, "tcp").start();
         LocalServerSocket ss = null;
         for (int i = 0; ss == null; i++) {
             try {
                 ss = new LocalServerSocket(Proto.SOCKET);
+                log("@" + Proto.SOCKET + " 대기 중");
             } catch (IOException e) {
-                if (i == 0) log("@" + Proto.SOCKET + " 사용 중 (기록기가 이미 실행 중?): 30초마다 다시 시도");
+                if (i == 0) log("@" + Proto.SOCKET + " 를 못 엶 (" + e.getMessage() + "): 30초마다 다시 시도");
                 Thread.sleep(30000);
             }
         }
         for (;;) {
             final LocalSocket c = ss.accept();
-            new Thread(new Runnable() { public void run() { handle(c); } }, "client").start();
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        c.setSoTimeout(5000);
+                        handle("소켓", c.getPeerCredentials().getUid(), c.getInputStream(), c.getOutputStream());
+                    } catch (Exception e) {
+                        // the screen went away
+                    } finally {
+                        try { c.close(); } catch (IOException ignored) { /* closed */ }
+                    }
+                }
+            }, "client").start();
         }
     }
 
-    private void handle(LocalSocket c) {
-        try {
-            c.setSoTimeout(5000);
-            int uid = c.getPeerCredentials().getUid();
-            String reply;
-            if (!allowed(uid)) {
-                reply = "err 이 앱만 쓸 수 있습니다";
-                log("uid " + uid + " 의 연결 거절");
-            } else {
-                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"), 1024);
-                String line = r.readLine();
-                if (line == null) return;
-                if (line.length() > 300) line = line.substring(0, 300);
-                reply = command(line.trim());
+    /**
+     * The second way in, for when the app can't reach the abstract socket: TCP on
+     * 127.0.0.1 only. The caller's uid comes from the kernel's table of TCP connections
+     * (/proc/net/tcp, tcp6), the same check as the socket's.
+     */
+    private void serveTcp() {
+        java.net.ServerSocket ss = null;
+        for (int i = 0; ss == null; i++) {
+            try {
+                ss = new java.net.ServerSocket(Proto.TCP_PORT, 8, java.net.InetAddress.getByName("127.0.0.1"));
+                log("127.0.0.1:" + Proto.TCP_PORT + " 대기 중");
+            } catch (IOException e) {
+                if (i == 0) log("127.0.0.1:" + Proto.TCP_PORT + " 를 못 엶 (" + e.getMessage() + "): 30초마다 다시 시도");
+                try { Thread.sleep(30000); } catch (InterruptedException x) { return; }
             }
-            OutputStream o = c.getOutputStream();
-            o.write(reply.getBytes("UTF-8"));
-            o.flush();
-        } catch (Exception e) {
-            // the screen went away: nothing to do
-        } finally {
-            try { c.close(); } catch (IOException ignored) { /* closed */ }
+        }
+        for (;;) {
+            final java.net.Socket c;
+            try { c = ss.accept(); } catch (IOException e) { log("TCP 대기 오류: " + e.getMessage()); return; }
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        c.setSoTimeout(5000);
+                        int uid = Proto.tcpUid(read("/proc/net/tcp") + read("/proc/net/tcp6"), c.getPort(), Proto.TCP_PORT);
+                        handle("TCP", uid, c.getInputStream(), c.getOutputStream());
+                    } catch (Exception e) {
+                        // the screen went away
+                    } finally {
+                        try { c.close(); } catch (IOException ignored) { /* closed */ }
+                    }
+                }
+            }, "tcp-client").start();
         }
     }
 
-    /** root, system and shell, and the app itself (its uid from the owner of its data folder) */
+    private volatile int rejected;
+    private volatile String lastWay = "";
+
+    /** one request: a line in, the answer out. The line is always read first, so a refusal arrives as an answer, not a reset. */
+    private void handle(String way, int uid, InputStream in, OutputStream o) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"), 1024);
+        String line = r.readLine();
+        if (line == null) return;
+        if (line.length() > 300) line = line.substring(0, 300);
+        String reply;
+        if (!allowed(uid)) {
+            reply = "err 연결 거절: uid " + uid + " (앱 uid " + appUid + ")";
+            if (rejected++ % 100 == 0) log(way + " 연결 거절: uid " + uid + ", 앱 uid " + appUid + " (" + rejected + "번째)");
+        } else {
+            if (!way.equals(lastWay)) { lastWay = way; log("화면 앱 연결됨 (" + way + ", uid " + uid + ")"); }
+            reply = command(line.trim());
+        }
+        o.write(reply.getBytes("UTF-8"));
+        o.flush();
+    }
+
+    /** root, system and shell, and the app itself */
     private boolean allowed(int uid) {
         if (uid == 0 || uid == 1000 || uid == 2000) return true;
+        if (uid < 0) return false;
         if (uid == appUid) return true;
-        appUid = ownerOf("/data/data/" + Proto.APP);
+        appUid = appUid();
         return uid == appUid;
+    }
+
+    /** the app's uid: the package manager's list, else the owner of its data folder */
+    private static int appUid() {
+        int u = Proto.packageUid(read("/data/system/packages.list"), Proto.APP);
+        return u >= 0 ? u : ownerOf("/data/data/" + Proto.APP);
     }
 
     private static int ownerOf(String path) {
@@ -349,6 +402,11 @@ public final class Daemon implements Recorder.Log {
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    private static String selinux() {
+        String e = read("/sys/fs/selinux/enforce").trim();
+        return "1".equals(e) ? "강제(enforcing)" : "0".equals(e) ? "허용(permissive)" : "없음";
     }
 
     // ---- USB ----
