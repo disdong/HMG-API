@@ -154,6 +154,7 @@ public final class Daemon implements Recorder.Log {
     void run() throws Exception {
         log("서비스 시작 v" + Version.NAME + " (pid " + android.os.Process.myPid() + ", " + Hscan.prop("ro.build.product") + ")");
         appUid = appUid();
+        recoverParts();
         log("앱 uid " + appUid + ", SELinux " + selinux() + ", 실행 환경 " + read("/proc/self/attr/current").trim());
         loadCfg();
         new Thread(new Runnable() { public void run() { housekeeping(); } }, "housekeeping").start();
@@ -402,6 +403,23 @@ public final class Daemon implements Recorder.Log {
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    /**
+     * Files still ending in .part at start were being written when the last run ended
+     * (the head unit restarted or the service was stopped). What was flushed is in
+     * them, so they're finished as they are and go to the stick like the others.
+     */
+    private void recoverParts() {
+        int n = 0;
+        for (File f : sorted(out)) {
+            String name = f.getName();
+            if (!name.endsWith(".part")) continue;
+            File done = new File(out, name.substring(0, name.length() - ".part".length()));
+            if (f.length() == 0) { f.delete(); continue; }
+            if (!done.exists() && f.renameTo(done)) n++;
+        }
+        if (n > 0) log("지난 실행에서 쓰던 파일 " + n + "개를 마무리함 (내보내기 대상)");
     }
 
     private static String selinux() {
