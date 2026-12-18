@@ -424,6 +424,7 @@ public final class Daemon implements Recorder.Log {
 
     private static String selinux() {
         String e = read("/sys/fs/selinux/enforce").trim();
+        if (e.isEmpty()) e = read("/selinux/enforce").trim();
         return "1".equals(e) ? "강제(enforcing)" : "0".equals(e) ? "허용(permissive)" : "없음";
     }
 

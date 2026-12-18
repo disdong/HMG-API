@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         byte[] buf = new byte[16384];
         for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
         String r = b.toString("UTF-8");
-        if (r.isEmpty()) throw new IOException("빈 응답");
+        // an empty answer is a real one (no values or files yet), not a failed connection
         if (r.startsWith("err 연결 거절")) throw new IOException(r.substring(4).trim());
         return r;
     }
